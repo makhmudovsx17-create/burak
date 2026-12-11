@@ -1,6 +1,6 @@
 $kind: http-request
-name: "products: getProduct"
-url: localhost:3003/product/all?order=createdAt&page=1&limit=3&productCollection=DISH&search=steak
+name: "products: getProducts"
+url: localhost:3003/product/all?order=createdAt&page=1&limit=8&productCollection=DISH
 method: GET
 queryParams:
   - key: order
@@ -12,7 +12,7 @@ queryParams:
     disabled: false
     description: ""
   - key: limit
-    value: "3"
+    value: "8"
     disabled: false
     description: ""
   - key: productCollection
@@ -21,6 +21,6 @@ queryParams:
     description: ""
   - key: search
     value: steak
-    disabled: false
+    disabled: true
     description: ""
 order: 854704445844

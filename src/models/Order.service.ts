@@ -12,15 +12,19 @@ import OrderModel from "../schema/Order.model";
 import OrderItemModel from "../schema/OrderItem.model";
 import MemberService from "./Member.service";
 import { OrderStatus } from "../libs/enums/order.enum";
+import ProductModel from "../schema/Product.model";
+import { ProductStatus } from "../libs/enums/product.enum";
 
 class OrderService {
     private readonly orderModel;
     private readonly orderItemModel;
+    private readonly productModel;
     private readonly memberService;
 
     constructor() {
         this.orderModel = OrderModel;
         this.orderItemModel = OrderItemModel;
+        this.productModel = ProductModel;
         this.memberService = new MemberService();
     }
 
@@ -29,6 +33,36 @@ class OrderService {
         input: OrderItemInput[],
     ): Promise<Order> {
         const memberId = shapeIntoMongooseObjectId(member._id);
+
+        if (!Array.isArray(input) || !input.length)
+            throw new Errors(HttpCode.BAD_REQUEST, Message.CREATE_FAILED);
+
+        // Narxni clientdan emas, databasedagi productdan olamiz
+        const productIds = input.map((item) =>
+            shapeIntoMongooseObjectId(item.productId),
+        );
+        const products = await this.productModel
+            .find({
+                _id: { $in: productIds },
+                productStatus: ProductStatus.PROCESS,
+            })
+            .exec();
+        const priceMap = new Map<string, number>(
+            products.map((product) => [
+                String(product._id),
+                product.productPrice,
+            ]),
+        );
+
+        for (const item of input) {
+            const price = priceMap.get(String(item.productId));
+            const quantity = Number(item.itemQuantity);
+            if (price === undefined || !Number.isInteger(quantity) || quantity < 1)
+                throw new Errors(HttpCode.BAD_REQUEST, Message.CREATE_FAILED);
+            item.itemPrice = price;
+            item.itemQuantity = quantity;
+        }
+
         const amount = input.reduce(
             (accumulator: number, item: OrderItemInput) => {
                 return accumulator + item.itemPrice * item.itemQuantity;
@@ -80,7 +114,7 @@ class OrderService {
             orderStatus: inquiry.orderStatus,
         };
 
-        const result = this.orderModel
+        const result = await this.orderModel
             .aggregate([
                 { $match: matches },
                 { $sort: { updatedAt: -1 } },
@@ -118,23 +152,30 @@ class OrderService {
             orderId = shapeIntoMongooseObjectId(input.orderId),
             orderStatus = input.orderStatus;
 
-        const result = await this.orderModel
+        // new: false => o'zgarishdan oldingi orderni qaytaradi, shunda avvalgi statusni bilamiz
+        const previous = await this.orderModel
             .findOneAndUpdate(
                 {
                     memberId: memberId,
                     _id: orderId,
                 },
                 { orderStatus: orderStatus },
-                { new: true },
+                { new: false, runValidators: true },
             )
             .exec();
-        if (!result)
+        if (!previous)
             throw new Errors(HttpCode.NOT_MODIFIED, Message.UPDATE_FAILED);
 
-        if (orderStatus === OrderStatus.PROCESS) {
+        // Point faqat birinchi marta PROCESS ga o'tganda beriladi
+        if (
+            orderStatus === OrderStatus.PROCESS &&
+            previous.orderStatus !== OrderStatus.PROCESS
+        ) {
             await this.memberService.addUserPoint(member, 1);
         }
-        return result;
+
+        previous.orderStatus = orderStatus;
+        return previous;
     }
 }
 

@@ -89,8 +89,22 @@ class MemberService {
         input: memberUpdateInput,
     ): Promise<Member> {
         const memberId = shapeIntoMongooseObjectId(member._id);
-        const result = this.memberModel
-            .findOneAndUpdate({ _id: memberId }, input, { new: true })
+
+        // Faqat foydalanuvchi o'zgartirishi mumkin bo'lgan fieldlar (memberStatus, memberType, memberPoints emas)
+        const allowedFields = [
+            "memberNick",
+            "memberPhone",
+            "memberAddress",
+            "memberDesc",
+            "memberImage",
+        ] as const;
+        const update: Partial<memberUpdateInput> = {};
+        for (const field of allowedFields) {
+            if (input[field] !== undefined) update[field] = input[field];
+        }
+
+        const result = await this.memberModel
+            .findOneAndUpdate({ _id: memberId }, update, { new: true })
             .exec();
         if (!result)
             throw new Errors(HttpCode.NOT_MODIFIED, Message.UPDATE_FAILED);
@@ -99,7 +113,7 @@ class MemberService {
     }
 
     public async getTopUsers(): Promise<Member[]> {
-        const result = this.memberModel
+        const result = await this.memberModel
             .find({
                 memberStatus: MemberStatus.ACTIVE,
                 memberPoints: { $gte: 1 },
